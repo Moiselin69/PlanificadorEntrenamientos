@@ -1,0 +1,14 @@
+Usa tu skill ui-ux-pro-max y respeta AGENTS.md.
+Crea una rama de git llamada 'Prototipos'
+Crea archivos HTML, CSS ni JS.
+
+Quiero disenhar la pagina web para: Un usuario pueda ver los entrenamientos de piragua, gimnasio, carrera, bicicleta o natacion que le toque ese dia que otro usuario le ha preaparado de antemano 
+
+Proponme 3 estilos/modelos de diseno distintos y para cada uno incluye:
+1. Nombre y concepto visual (minimalista, corporativo, editorial, etc.).
+2. Paleta de colores exacta en HEX (fondo, primario, acento, texto).
+3. Tipografias recomendadas (de Google Fonts o del sistema, ligeras para movil viejo).
+4. Estructura de la pagina (layout de cada seccion).
+5. Por que encaja con mi descripcion.
+
+Al final, espera a que yo elija una opcion antes de crear DESIGN_SYSTEM.md.
