@@ -6,18 +6,21 @@ DELIMITER $$
 
 CREATE PROCEDURE sp_cambiar_rol(
     IN p_usuario        VARCHAR(32),  -- quien lo pide (sesión iniciada)
-    IN p_nombre_grupo   VARCHAR(32),
-    IN p_nombre_usuario VARCHAR(32),  -- a quién se le cambia el rol
-    IN p_rol            VARCHAR(15)
+    IN p_nombre_grupo   TEXT,
+    IN p_nombre_usuario TEXT,         -- a quién se le cambia el rol
+    IN p_rol            TEXT
 )
 BEGIN
     DECLARE v_creador VARCHAR(32);
     DECLARE v_rol     VARCHAR(15);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     SET p_rol = UPPER(TRIM(p_rol));
@@ -34,18 +37,19 @@ BEGIN
     WHERE nombre_grupo = p_nombre_grupo
     FOR UPDATE;
 
-    IF p_nombre_usuario = v_creador THEN
-        -- El rol del creador solo lo cambia él mismo
-        IF IFNULL(p_usuario <> v_creador, TRUE) THEN
-            SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'No se puede cambiar el rol del creador del grupo';
-        END IF;
-    ELSEIF NOT EXISTS (
+    -- También el creador: si dejó de ser administrador, no puede volver por su cuenta
+    IF NOT EXISTS (
         SELECT 1 FROM grupo_miembros
         WHERE nombre_grupo = p_nombre_grupo AND nombre_usuario = p_usuario
           AND rol = 'ADMINISTRADOR'
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Solo un administrador puede cambiar roles';
+    END IF;
+
+    -- Al creador nadie más puede rebajarlo, pero sí devolverle la administración
+    IF p_nombre_usuario = v_creador AND p_usuario <> v_creador AND p_rol <> 'ADMINISTRADOR' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'No se puede rebajar el rol del creador del grupo';
     END IF;
 
     SELECT MAX(rol) INTO v_rol
@@ -65,12 +69,14 @@ BEGIN
     UPDATE grupo_miembros SET rol = p_rol
     WHERE nombre_grupo = p_nombre_grupo AND nombre_usuario = p_nombre_usuario;
 
-    -- Como deportista ya no puede asignar: se retira lo que asignó al grupo
+    -- Como deportista ya no puede asignar: se retira lo futuro que asignó al
+    -- grupo. Lo de hoy y lo pasado queda como historial
     IF p_rol = 'DEPORTISTA' THEN
         DELETE eg FROM entrenamiento_grupos eg
         JOIN entrenamientos e ON e.id = eg.entrenamiento_id
         WHERE eg.nombre_grupo = p_nombre_grupo
-          AND e.creado_por = p_nombre_usuario;
+          AND e.creado_por = p_nombre_usuario
+          AND e.fecha_programada > CURDATE();
     END IF;
 
     COMMIT;

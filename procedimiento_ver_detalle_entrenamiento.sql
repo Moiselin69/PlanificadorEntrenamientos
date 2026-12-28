@@ -29,7 +29,7 @@ BEGIN
     END IF;
 
     -- Resultado 1: cabecera
-    SELECT e.id, e.fecha_programada, d.nombre AS disciplina,
+    SELECT e.id, e.fecha_programada, e.es_plantilla, d.nombre AS disciplina,
            e.titulo, e.notas, e.creado_por, e.creado_en
     FROM entrenamientos e
     JOIN disciplinas d ON d.id = e.disciplina_id
@@ -43,9 +43,10 @@ BEGIN
            ej.nombre AS ejercicio,
            s.cantidad_series,
            s.tipo_trabajo,
-           s.valor_trabajo,
+           s.valor_trabajo,       -- segundos, metros o repeticiones, según el tipo
+           s.peso_kg,
            s.tipo_descanso,
-           s.valor_descanso,
+           s.valor_descanso,      -- segundos o metros, según el tipo
            s.notas AS serie_notas
     FROM bloques b
     JOIN series s ON s.entrenamiento_id = b.entrenamiento_id

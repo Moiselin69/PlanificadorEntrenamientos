@@ -5,16 +5,18 @@ DROP PROCEDURE IF EXISTS sp_registrar_usuario;
 DELIMITER $$
 
 CREATE PROCEDURE sp_registrar_usuario(
-    IN p_nombre_usuario   VARCHAR(255),
-    IN p_email            VARCHAR(320),
-    IN p_nombre_real      VARCHAR(100),
-    IN p_primer_apellido  VARCHAR(100),
-    IN p_segundo_apellido VARCHAR(100),
-    IN p_passwd           VARCHAR(255)
+    IN p_nombre_usuario   TEXT,
+    IN p_email            TEXT,
+    IN p_nombre_real      TEXT,
+    IN p_primer_apellido  TEXT,
+    IN p_segundo_apellido TEXT,
+    IN p_passwd           TEXT
 )
 BEGIN
     DECLARE v_error TEXT;
     DECLARE v_salt  CHAR(32);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
 
     DECLARE EXIT HANDLER FOR 1062
     BEGIN
@@ -27,6 +29,13 @@ BEGIN
             SIGNAL SQLSTATE '45000'
                 SET MESSAGE_TEXT = 'El nombre de usuario ya existe';
         END IF;
+    END;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     SET p_nombre_usuario = TRIM(p_nombre_usuario);

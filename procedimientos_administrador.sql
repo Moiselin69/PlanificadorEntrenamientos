@@ -14,16 +14,21 @@ DROP PROCEDURE IF EXISTS sp_admin_crear_disciplina;
 
 DELIMITER $$
 
--- Borra la cuenta y TODOS los entrenamientos creados por ella
+-- Borra la cuenta y los entrenamientos que creó, salvo los que ya son historial
+-- de otros (asignados para hoy o antes): esos quedan sin autor
 CREATE PROCEDURE sp_admin_eliminar_usuario(
     IN p_admin   VARCHAR(32),
-    IN p_usuario VARCHAR(32)
+    IN p_usuario TEXT
 )
 BEGIN
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     IF NOT EXISTS (SELECT 1 FROM usuarios WHERE nombre_usuario = p_admin AND es_admin) THEN
@@ -66,10 +71,18 @@ BEGIN
     SET gm.rol = 'ADMINISTRADOR'
     WHERE sucesor.posicion = 1;
 
-    -- Sus entrenamientos (bloques, series y asignaciones caen en cascada)
-    DELETE FROM entrenamientos WHERE creado_por = p_usuario;
+    -- Plantillas, entrenamientos futuros y los que nadie más tiene asignados
+    -- (bloques, series y asignaciones caen en cascada)
+    DELETE e FROM entrenamientos e
+    WHERE e.creado_por = p_usuario
+      AND (e.es_plantilla
+           OR e.fecha_programada > CURDATE()
+           OR (NOT EXISTS (SELECT 1 FROM entrenamiento_usuarios eu
+                           WHERE eu.entrenamiento_id = e.id AND eu.nombre_usuario <> p_usuario)
+               AND NOT EXISTS (SELECT 1 FROM entrenamiento_grupos eg
+                               WHERE eg.entrenamiento_id = e.id)));
 
-    -- Membresías, peticiones y entrenadores caen en cascada
+    -- Membresías, peticiones, entrenadores y registros caen en cascada
     DELETE FROM usuarios WHERE nombre_usuario = p_usuario;
 
     COMMIT;
@@ -77,11 +90,20 @@ END$$
 
 CREATE PROCEDURE sp_admin_cambiar_passwd(
     IN p_admin        VARCHAR(32),
-    IN p_usuario      VARCHAR(32),
-    IN p_passwd_nueva VARCHAR(255)
+    IN p_usuario      TEXT,
+    IN p_passwd_nueva TEXT
 )
 BEGIN
     DECLARE v_salt CHAR(32);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
 
     IF NOT EXISTS (SELECT 1 FROM usuarios WHERE nombre_usuario = p_admin AND es_admin) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Acción reservada a administradores';
@@ -96,7 +118,9 @@ BEGIN
 
     UPDATE usuarios
     SET salt = v_salt,
-        hash_passwd = SHA2(CONCAT(v_salt, p_passwd_nueva), 512)
+        hash_passwd = SHA2(CONCAT(v_salt, p_passwd_nueva), 512),
+        intentos_fallidos = 0,   -- desbloquea el login
+        ultimo_fallo = NULL
     WHERE nombre_usuario = p_usuario;
 
     IF ROW_COUNT() = 0 THEN
@@ -106,11 +130,21 @@ END$$
 
 CREATE PROCEDURE sp_admin_crear_ejercicio(
     IN p_admin  VARCHAR(32),
-    IN p_nombre VARCHAR(100)
+    IN p_nombre TEXT
 )
 BEGIN
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
     DECLARE EXIT HANDLER FOR 1062
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ese ejercicio ya existe';
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
 
     IF NOT EXISTS (SELECT 1 FROM usuarios WHERE nombre_usuario = p_admin AND es_admin) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Acción reservada a administradores';
@@ -125,14 +159,25 @@ END$$
 
 CREATE PROCEDURE sp_admin_crear_disciplina(
     IN p_admin                VARCHAR(32),
-    IN p_nombre               VARCHAR(50),
+    IN p_nombre               TEXT,
     IN p_permite_distancia    BOOLEAN,
     IN p_permite_repeticiones BOOLEAN,
-    IN p_requiere_ejercicio   BOOLEAN
+    IN p_requiere_ejercicio   BOOLEAN,
+    IN p_permite_peso         BOOLEAN
 )
 BEGIN
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
     DECLARE EXIT HANDLER FOR 1062
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Esa disciplina ya existe';
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
 
     IF NOT EXISTS (SELECT 1 FROM usuarios WHERE nombre_usuario = p_admin AND es_admin) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Acción reservada a administradores';
@@ -143,12 +188,14 @@ BEGIN
     END IF;
 
     IF p_permite_distancia IS NULL OR p_permite_repeticiones IS NULL
-       OR p_requiere_ejercicio IS NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Indica las tres opciones de la disciplina';
+       OR p_requiere_ejercicio IS NULL OR p_permite_peso IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Indica las cuatro opciones de la disciplina';
     END IF;
 
-    INSERT INTO disciplinas (nombre, permite_distancia, permite_repeticiones, requiere_ejercicio)
-    VALUES (TRIM(p_nombre), p_permite_distancia, p_permite_repeticiones, p_requiere_ejercicio);
+    INSERT INTO disciplinas (nombre, permite_distancia, permite_repeticiones,
+                             requiere_ejercicio, permite_peso)
+    VALUES (TRIM(p_nombre), p_permite_distancia, p_permite_repeticiones,
+            p_requiere_ejercicio, p_permite_peso);
 END$$
 
 DELIMITER ;

@@ -6,10 +6,13 @@ DELIMITER $$
 
 CREATE PROCEDURE sp_crear_grupo(
     IN p_usuario      VARCHAR(32),   -- creador (sesión iniciada)
-    IN p_nombre_grupo VARCHAR(255),
-    IN p_descripcion  VARCHAR(255)
+    IN p_nombre_grupo TEXT,
+    IN p_descripcion  TEXT
 )
 BEGIN
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
     DECLARE EXIT HANDLER FOR 1062
     BEGIN
         ROLLBACK;
@@ -19,8 +22,9 @@ BEGIN
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     SET p_nombre_grupo = TRIM(p_nombre_grupo);

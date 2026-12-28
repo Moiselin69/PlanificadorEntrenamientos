@@ -1,4 +1,5 @@
-CREATE DATABASE IF NOT EXISTS planificador;
+CREATE DATABASE IF NOT EXISTS planificador
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE planificador;
 -- 1. Usuarios (tanto deportistas como entrenadores)
 CREATE TABLE usuarios (
@@ -11,6 +12,8 @@ CREATE TABLE usuarios (
     hash_passwd VARCHAR(128) NOT NULL,
     salt CHAR(32) NOT NULL,
     es_admin BOOLEAN NOT NULL DEFAULT FALSE,  -- administrador de la aplicación
+    intentos_fallidos INT NOT NULL DEFAULT 0,  -- logins fallidos en ultimo_fallo
+    ultimo_fallo DATE NULL,
 
     CONSTRAINT pk_usuarios PRIMARY KEY (nombre_usuario),
     CONSTRAINT uq_usuarios_email UNIQUE (email_usuario)
@@ -56,17 +59,18 @@ CREATE TABLE disciplinas (
     permite_distancia BOOLEAN NOT NULL DEFAULT TRUE,
     permite_repeticiones BOOLEAN NOT NULL DEFAULT FALSE,
     requiere_ejercicio BOOLEAN NOT NULL DEFAULT FALSE,
+    permite_peso BOOLEAN NOT NULL DEFAULT FALSE,
 
     CONSTRAINT pk_disciplinas PRIMARY KEY (id),
     CONSTRAINT uq_disciplinas_nombre UNIQUE (nombre)
 ) ENGINE=InnoDB;
 
-INSERT INTO disciplinas (nombre, permite_distancia, permite_repeticiones, requiere_ejercicio) VALUES
-('piraguismo',    TRUE,  FALSE, FALSE),
-('carrera',       TRUE,  FALSE, FALSE),
-('natacion',      TRUE,  FALSE, FALSE),
-('bici_estatica', FALSE, FALSE, FALSE),
-('gimnasio',      FALSE, TRUE,  TRUE);
+INSERT INTO disciplinas (nombre, permite_distancia, permite_repeticiones, requiere_ejercicio, permite_peso) VALUES
+('piraguismo',    TRUE,  FALSE, FALSE, FALSE),
+('carrera',       TRUE,  FALSE, FALSE, FALSE),
+('natacion',      TRUE,  FALSE, FALSE, FALSE),
+('bici_estatica', FALSE, FALSE, FALSE, FALSE),
+('gimnasio',      FALSE, TRUE,  TRUE,  TRUE);
 
 -- 5. Catálogo de ejercicios (usado en gimnasio)
 CREATE TABLE ejercicios (
@@ -80,7 +84,7 @@ CREATE TABLE ejercicios (
 -- 6. Cabecera del entrenamiento
 CREATE TABLE entrenamientos (
     id INT AUTO_INCREMENT,
-    creado_por VARCHAR(32) NOT NULL,
+    creado_por VARCHAR(32) NULL,   -- NULL si su autor borró la cuenta y es historial de otros
     disciplina_id INT NOT NULL,
     fecha_programada DATE NULL,                  -- las plantillas no tienen fecha
     es_plantilla BOOLEAN NOT NULL DEFAULT FALSE,
@@ -91,13 +95,16 @@ CREATE TABLE entrenamientos (
     CONSTRAINT pk_entrenamientos PRIMARY KEY (id),
     CONSTRAINT fk_entrenamientos_creador
         FOREIGN KEY (creado_por) REFERENCES usuarios(nombre_usuario)
+        ON DELETE SET NULL
         ON UPDATE CASCADE,
     CONSTRAINT fk_entrenamientos_disciplina
         FOREIGN KEY (disciplina_id) REFERENCES disciplinas(id),
     CONSTRAINT chk_entrenamientos_fecha CHECK (
         (es_plantilla AND fecha_programada IS NULL) OR
         (NOT es_plantilla AND fecha_programada IS NOT NULL)
-    )
+    ),
+    CONSTRAINT chk_entrenamientos_titulo CHECK (NOT es_plantilla OR titulo IS NOT NULL),
+    INDEX idx_entrenamientos_fecha (fecha_programada)
 ) ENGINE=InnoDB;
 
 -- 7. Asignación N:M de entrenamientos a grupos
@@ -153,9 +160,10 @@ CREATE TABLE series (
     ejercicio_id INT NULL,
     cantidad_series INT NOT NULL DEFAULT 1,
     tipo_trabajo VARCHAR(15) NOT NULL,
-    valor_trabajo INT NOT NULL,
+    valor_trabajo INT NOT NULL,          -- TIEMPO: segundos, DISTANCIA: metros
+    peso_kg DECIMAL(6,2) NULL,
     tipo_descanso VARCHAR(15) NOT NULL DEFAULT 'NINGUNO',
-    valor_descanso INT NULL,
+    valor_descanso INT NULL,             -- TIEMPO: segundos, DISTANCIA: metros
     notas VARCHAR(255),
 
     CONSTRAINT pk_series PRIMARY KEY (entrenamiento_id, bloque_orden, orden),
@@ -169,6 +177,7 @@ CREATE TABLE series (
     CONSTRAINT chk_series_cantidad_positiva CHECK (cantidad_series > 0),
     CONSTRAINT chk_series_tipo_trabajo CHECK (tipo_trabajo IN ('TIEMPO', 'DISTANCIA', 'REPETICIONES')),
     CONSTRAINT chk_series_valor_trabajo_positivo CHECK (valor_trabajo > 0),
+    CONSTRAINT chk_series_peso_positivo CHECK (peso_kg > 0),
     CONSTRAINT chk_series_tipo_descanso CHECK (tipo_descanso IN ('TIEMPO', 'DISTANCIA', 'NINGUNO')),
     CONSTRAINT chk_series_coherencia_descanso CHECK (
         (tipo_descanso = 'NINGUNO' AND valor_descanso IS NULL) OR
@@ -195,10 +204,12 @@ CREATE TABLE usuario_entrenadores (
 ) ENGINE=InnoDB;
 
 -- 12. Peticiones pendientes para entrar en un grupo
+-- Las invitaciones son del grupo: siguen valiendo aunque quien invitó deje de administrarlo
 CREATE TABLE peticiones_grupo (
     nombre_grupo VARCHAR(32) NOT NULL,
     nombre_usuario VARCHAR(32) NOT NULL,   -- quien entraría en el grupo
-    enviada_por VARCHAR(32) NOT NULL,      -- ese mismo usuario o quien le invita
+    tipo VARCHAR(10) NOT NULL,             -- SOLICITUD del usuario o INVITACION del grupo
+    enviada_por VARCHAR(32) NULL,          -- solo informativo
     rol VARCHAR(15) NOT NULL DEFAULT 'DEPORTISTA',
     creada_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
@@ -211,7 +222,8 @@ CREATE TABLE peticiones_grupo (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT fk_pet_grupo_emisor
         FOREIGN KEY (enviada_por) REFERENCES usuarios(nombre_usuario)
-        ON DELETE CASCADE ON UPDATE CASCADE,
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT chk_pet_grupo_tipo CHECK (tipo IN ('SOLICITUD', 'INVITACION')),
     CONSTRAINT chk_pet_grupo_rol CHECK (rol IN ('ENTRENADOR', 'DEPORTISTA', 'ADMINISTRADOR'))
 ) ENGINE=InnoDB;
 
@@ -232,4 +244,28 @@ CREATE TABLE peticiones_entrenador (
     CONSTRAINT fk_pet_ent_emisor
         FOREIGN KEY (enviada_por) REFERENCES usuarios(nombre_usuario)
         ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- 14. Lo que cada deportista hizo realmente (se registra una vez y no se modifica)
+CREATE TABLE entrenamientos_realizados (
+    entrenamiento_id INT NOT NULL,
+    nombre_usuario VARCHAR(32) NOT NULL,
+    completado BOOLEAN NOT NULL,
+    fecha_realizacion DATE NULL,           -- NULL si no se completó
+    duracion_segundos INT NULL,
+    esfuerzo TINYINT NULL,                 -- de 1 (muy suave) a 10 (máximo)
+    comentario VARCHAR(500),
+    registrado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT pk_entrenamientos_realizados PRIMARY KEY (entrenamiento_id, nombre_usuario),
+    CONSTRAINT fk_realizados_entrenamiento
+        FOREIGN KEY (entrenamiento_id) REFERENCES entrenamientos(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_realizados_usuario
+        FOREIGN KEY (nombre_usuario) REFERENCES usuarios(nombre_usuario)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE,
+    CONSTRAINT chk_realizados_duracion CHECK (duracion_segundos > 0),
+    CONSTRAINT chk_realizados_esfuerzo CHECK (esfuerzo BETWEEN 1 AND 10),
+    CONSTRAINT chk_realizados_fecha CHECK (completado = (fecha_realizacion IS NOT NULL))
 ) ENGINE=InnoDB;

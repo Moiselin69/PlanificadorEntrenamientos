@@ -7,22 +7,29 @@ DELIMITER $$
 CREATE PROCEDURE sp_desasignar_entrenamiento(
     IN p_usuario          VARCHAR(32),  -- quien desasigna (sesión iniciada)
     IN p_entrenamiento_id INT,
-    IN p_grupo            VARCHAR(32),  -- NULL si se quita a una persona
-    IN p_destinatario     VARCHAR(32)   -- NULL si se quita a un grupo
+    IN p_grupo            TEXT,         -- NULL si se quita a una persona
+    IN p_destinatario     TEXT          -- NULL si se quita a un grupo
 )
 BEGIN
+    DECLARE v_borradas INT;
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
+
     IF (p_grupo IS NULL) = (p_destinatario IS NULL) THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Indica un grupo o un usuario (solo uno)';
     END IF;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM entrenamientos
-        WHERE id = p_entrenamiento_id AND creado_por = p_usuario
-    ) THEN
-        SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'El entrenamiento no existe o no es tuyo';
-    END IF;
+    START TRANSACTION;
+
+    CALL sp_interno_validar_modificable(p_usuario, p_entrenamiento_id);
 
     IF p_grupo IS NOT NULL THEN
         DELETE FROM entrenamiento_grupos
@@ -32,10 +39,14 @@ BEGIN
         WHERE entrenamiento_id = p_entrenamiento_id AND nombre_usuario = p_destinatario;
     END IF;
 
-    IF ROW_COUNT() = 0 THEN
+    SET v_borradas = ROW_COUNT();
+
+    IF v_borradas = 0 THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Esa asignación no existe';
     END IF;
+
+    COMMIT;
 END$$
 
 DELIMITER ;

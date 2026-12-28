@@ -8,10 +8,10 @@ DELIMITER $$
 
 CREATE PROCEDURE sp_crear_plantilla(
     IN  p_usuario      VARCHAR(32),  -- el usuario con sesión iniciada
-    IN  p_disciplina   VARCHAR(50),
-    IN  p_titulo       VARCHAR(150),
-    IN  p_notas        TEXT,
-    IN  p_bloques      JSON,
+    IN  p_disciplina   TEXT,
+    IN  p_titulo       TEXT,
+    IN  p_notas        LONGTEXT,
+    IN  p_bloques      LONGTEXT,     -- JSON
     OUT p_plantilla_id INT
 )
 BEGIN
@@ -38,23 +38,27 @@ END$$
 CREATE PROCEDURE sp_crear_desde_plantilla(
     IN  p_usuario          VARCHAR(32),  -- el usuario con sesión iniciada
     IN  p_plantilla_id     INT,
-    IN  p_fecha_programada DATE,
-    IN  p_titulo           VARCHAR(150), -- NULL = el de la plantilla
-    IN  p_notas            TEXT,         -- NULL = las de la plantilla
-    IN  p_bloques          JSON,         -- NULL = copia exacta
+    IN  p_fecha_programada TEXT,         -- 'AAAA-MM-DD'
+    IN  p_titulo           TEXT,         -- NULL = el de la plantilla
+    IN  p_notas            LONGTEXT,     -- NULL = las de la plantilla
+    IN  p_bloques          LONGTEXT,     -- JSON; NULL = copia exacta
     OUT p_entrenamiento_id INT
 )
 BEGIN
     DECLARE v_encontrada INT;
     DECLARE v_disciplina VARCHAR(50);
-    DECLARE v_titulo     VARCHAR(150);
-    DECLARE v_notas      TEXT;
+    DECLARE v_titulo     TEXT;
+    DECLARE v_notas      LONGTEXT;
+    DECLARE v_fecha      DATE;
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
         SET p_entrenamiento_id = NULL;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     SELECT MAX(e.id), MAX(d.nombre), MAX(e.titulo), MAX(e.notas)
@@ -68,7 +72,9 @@ BEGIN
             SET MESSAGE_TEXT = 'La plantilla no existe o no es tuya';
     END IF;
 
-    IF p_fecha_programada IS NULL THEN
+    SET v_fecha = p_fecha_programada;
+
+    IF v_fecha IS NULL THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'La fecha programada es obligatoria';
     END IF;
@@ -84,7 +90,7 @@ BEGIN
         START TRANSACTION;
 
         INSERT INTO entrenamientos (creado_por, disciplina_id, fecha_programada, titulo, notas)
-        SELECT p_usuario, disciplina_id, p_fecha_programada,
+        SELECT p_usuario, disciplina_id, v_fecha,
                NULLIF(TRIM(v_titulo), ''), NULLIF(TRIM(v_notas), '')
         FROM entrenamientos
         WHERE id = p_plantilla_id;
@@ -97,9 +103,9 @@ BEGIN
         WHERE entrenamiento_id = p_plantilla_id;
 
         INSERT INTO series (entrenamiento_id, bloque_orden, orden, ejercicio_id, cantidad_series,
-                            tipo_trabajo, valor_trabajo, tipo_descanso, valor_descanso, notas)
+                            tipo_trabajo, valor_trabajo, peso_kg, tipo_descanso, valor_descanso, notas)
         SELECT p_entrenamiento_id, bloque_orden, orden, ejercicio_id, cantidad_series,
-               tipo_trabajo, valor_trabajo, tipo_descanso, valor_descanso, notas
+               tipo_trabajo, valor_trabajo, peso_kg, tipo_descanso, valor_descanso, notas
         FROM series
         WHERE entrenamiento_id = p_plantilla_id;
 

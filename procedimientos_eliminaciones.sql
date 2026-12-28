@@ -9,19 +9,22 @@ DELIMITER $$
 
 CREATE PROCEDURE sp_eliminar_miembro_grupo(
     IN p_usuario        VARCHAR(32),  -- quien lo pide (sesión iniciada)
-    IN p_nombre_grupo   VARCHAR(32),
-    IN p_nombre_usuario VARCHAR(32)   -- a quién se saca del grupo
+    IN p_nombre_grupo   TEXT,
+    IN p_nombre_usuario TEXT          -- a quién se saca del grupo
 )
 BEGIN
     DECLARE v_grupo    VARCHAR(32);
     DECLARE v_rol      VARCHAR(15);
     DECLARE v_sucesor  VARCHAR(32);
     DECLARE v_creador  VARCHAR(32);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     START TRANSACTION;
@@ -53,6 +56,9 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ese usuario no es miembro del grupo';
     END IF;
 
+    -- Se lleva consigo su historial del grupo
+    CALL sp_interno_conservar_historial(v_grupo, p_nombre_usuario);
+
     DELETE FROM grupo_miembros
     WHERE nombre_grupo = p_nombre_grupo AND nombre_usuario = p_nombre_usuario;
 
@@ -61,11 +67,12 @@ BEGIN
         UPDATE grupos SET creado_por = NULL WHERE nombre_grupo = p_nombre_grupo;
     END IF;
 
-    -- Se retiran del grupo los entrenamientos que creó esa persona
+    -- Se retiran del grupo los entrenamientos futuros que creó esa persona
     DELETE eg FROM entrenamiento_grupos eg
     JOIN entrenamientos e ON e.id = eg.entrenamiento_id
     WHERE eg.nombre_grupo = p_nombre_grupo
-      AND e.creado_por = p_nombre_usuario;
+      AND e.creado_por = p_nombre_usuario
+      AND e.fecha_programada > CURDATE();
 
     IF NOT EXISTS (SELECT 1 FROM grupo_miembros WHERE nombre_grupo = p_nombre_grupo) THEN
         -- Era el último miembro: se borra el grupo
@@ -89,14 +96,27 @@ END$$
 
 CREATE PROCEDURE sp_borrar_grupo(
     IN p_usuario      VARCHAR(32),  -- quien lo pide (sesión iniciada)
-    IN p_nombre_grupo VARCHAR(32)
+    IN p_nombre_grupo TEXT
 )
 BEGIN
+    DECLARE v_grupo   VARCHAR(32);
     DECLARE v_creador VARCHAR(32);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
 
-    SELECT MAX(creado_por) INTO v_creador
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
+
+    START TRANSACTION;
+
+    SELECT MAX(nombre_grupo), MAX(creado_por) INTO v_grupo, v_creador
     FROM grupos
-    WHERE nombre_grupo = p_nombre_grupo;
+    WHERE nombre_grupo = p_nombre_grupo
+    FOR UPDATE;
 
     -- Mientras el creador siga en el grupo, solo él puede borrarlo
     IF v_creador IS NOT NULL THEN
@@ -113,21 +133,30 @@ BEGIN
             SET MESSAGE_TEXT = 'Solo un administrador puede borrar el grupo';
     END IF;
 
+    -- Cada miembro conserva su historial del grupo
+    CALL sp_interno_conservar_historial(v_grupo, NULL);
+
     -- Miembros, peticiones y asignaciones se borran en cascada
     DELETE FROM grupos WHERE nombre_grupo = p_nombre_grupo;
+
+    COMMIT;
 END$$
 
 -- Sirve para los dos casos: quitar un entrenador o quitar un deportista
 CREATE PROCEDURE sp_eliminar_entrenador(
     IN p_usuario    VARCHAR(32),  -- quien lo pide (sesión iniciada)
-    IN p_deportista VARCHAR(32),
-    IN p_entrenador VARCHAR(32)
+    IN p_deportista TEXT,
+    IN p_entrenador TEXT
 )
 BEGIN
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
         ROLLBACK;
-        RESIGNAL;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
     END;
 
     IF p_usuario IS NULL OR p_deportista IS NULL OR p_entrenador IS NULL
@@ -144,11 +173,13 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Esa relación no existe';
     END IF;
 
-    -- Se retiran al deportista los entrenamientos que creó ese entrenador
+    -- Se retiran al deportista los entrenamientos futuros que creó ese
+    -- entrenador. Lo de hoy y lo pasado queda en su historial
     DELETE eu FROM entrenamiento_usuarios eu
     JOIN entrenamientos e ON e.id = eu.entrenamiento_id
     WHERE eu.nombre_usuario = p_deportista
-      AND e.creado_por = p_entrenador;
+      AND e.creado_por = p_entrenador
+      AND e.fecha_programada > CURDATE();
 
     COMMIT;
 END$$

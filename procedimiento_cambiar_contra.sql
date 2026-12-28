@@ -6,11 +6,20 @@ DELIMITER $$
 
 CREATE PROCEDURE sp_cambiar_passwd(
     IN p_usuario       VARCHAR(32),  -- el usuario con sesión iniciada
-    IN p_passwd_actual VARCHAR(255),
-    IN p_passwd_nueva  VARCHAR(255)
+    IN p_passwd_actual TEXT,
+    IN p_passwd_nueva  TEXT
 )
 BEGIN
     DECLARE v_salt CHAR(32);
+    DECLARE v_codigo INT;
+    DECLARE v_texto  TEXT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1 v_codigo = MYSQL_ERRNO, v_texto = MESSAGE_TEXT;
+        ROLLBACK;
+        CALL sp_interno_lanzar_error(v_codigo, v_texto);
+    END;
 
     IF p_passwd_nueva IS NULL OR CHAR_LENGTH(p_passwd_nueva) NOT BETWEEN 8 AND 128 THEN
         SIGNAL SQLSTATE '45000'
