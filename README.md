@@ -8,12 +8,16 @@ aplicación se conecta con una cuenta que solo puede ejecutarlos.
 Desde esta carpeta, con el cliente `mysql` y una cuenta administradora:
 
 ```bash
-mysql -u root -p < instalar.sql                  # primera vez: esquema + todo lo demás
+mysql -u root -p < instalar.sql                  # desde cero: BORRA la base y la crea vacía
 mysql -u root -p < instalar_procedimientos.sql   # tras cambiar un procedimiento
 ```
 
-- `instalar.sql` muestra **una sola vez** la contraseña aleatoria de `planificador_app`.
-  Guárdala en la configuración de la aplicación.
+- ⚠️ `instalar.sql` **borra la base `planificador` con todos sus datos, sin preguntar**, y la vuelve
+  a crear. Es así solo durante la fase de pruebas: antes de tener datos reales, quita de él la línea
+  `DROP DATABASE`. Reinicia la API después de ejecutarlo, para cerrar las sesiones de usuarios que
+  ya no existen.
+- La primera vez, `instalar.sql` muestra **una sola vez** la contraseña aleatoria de
+  `planificador_app`. Guárdala en la configuración de la aplicación. Al reinstalar no cambia.
 - `instalar_procedimientos.sql` no toca los datos. Úsalo en vez de ejecutar un archivo
   suelto: recrear un procedimiento borra sus permisos y este script los vuelve a dar.
 - Al añadir un procedimiento público, súmalo también a `permisos.sql` (las pruebas avisan).
@@ -21,7 +25,7 @@ mysql -u root -p < instalar_procedimientos.sql   # tras cambiar un procedimiento
 - `migracion_distancia_km.sql` es para bases creadas cuando aún se guardaba la duración de lo
   realizado: la cambia por los kilómetros. **Borra las duraciones ya guardadas**, así que haz antes
   una copia. Con la API parada, ejecútalo una vez, después `instalar_procedimientos.sql`, y arranca
-  la versión nueva de la API. Las instalaciones nuevas no lo necesitan.
+  la versión nueva de la API. Si los datos no importan, basta con `instalar.sql`.
 - El primer administrador de la aplicación se nombra a mano:
   `UPDATE usuarios SET es_admin = TRUE WHERE nombre_usuario = '...';`
 - El catálogo de ejercicios empieza vacío: hasta usar `sp_admin_crear_ejercicio` no se
