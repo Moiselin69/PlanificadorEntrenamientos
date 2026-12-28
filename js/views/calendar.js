@@ -2,7 +2,7 @@
  * Vista 3: Calendario e historial del deportista (/calendario)
  * - Modos: Semana (con tira semanal OLED L-D), Mes y Rango personalizado (desde - hasta).
  * - Estados visuales: Pendiente, Sin registrar, Completado (duración + esfuerzo), No completado.
- * - Origen (asignado_directamente y/o grupos), autor ("Usuario eliminado" si null).
+ * - Cada sesión sin registrar (hoy o pasada) se puede marcar como completada desde su tarjeta.
  */
 
 import { api } from "../api.js";
@@ -17,7 +17,6 @@ import {
   getDayLetter,
   getDayNumber,
   formatSeconds,
-  formatAuthor,
   getSportVisual,
   ICONS
 } from "../utils.js";
@@ -28,6 +27,7 @@ import {
   renderErrorState,
   renderEmptyState
 } from "../ui.js";
+import { openRegisterModal } from "./workout-detail.js";
 
 const calState = {
   mode: "week", // "week" | "month" | "range"
@@ -65,15 +65,7 @@ function renderWorkoutCard(item, today) {
   const status = getWorkoutStatus(item, today);
   const vis = getSportVisual(item.disciplina);
   const title = item.titulo || `Entrenamiento de ${item.disciplina}`;
-  const groups = Array.isArray(item.grupos) ? item.grupos : [];
-
-  const originChips = [];
-  if (item.asignado_directamente) {
-    originChips.push(`<span class="chip chip--user">Asignación directa</span>`);
-  }
-  for (const g of groups) {
-    originChips.push(`<span class="chip chip--group">${escapeHtml(g)}</span>`);
-  }
+  const canRegister = item.completado == null && item.fecha_programada <= today;
 
   let regMetrics = "";
   if (item.completado === true) {
@@ -90,21 +82,24 @@ function renderWorkoutCard(item, today) {
   }
 
   return `
-    <a href="/entrenamientos/${encodeURIComponent(item.id)}" data-link class="card card--interactive card-accent-left workout-card" data-sport="${vis.key}">
+    <article class="card card--interactive card-accent-left workout-card" data-sport="${vis.key}">
       <div class="row-between">
         ${renderSportBadge(item.disciplina)}
         ${renderStatusPill(status.type, status.label, status.icon)}
       </div>
       <div>
-        <h3 class="workout-card-title">${escapeHtml(title)}</h3>
+        <h3 class="workout-card-title">
+          <a href="/entrenamientos/${encodeURIComponent(item.id)}" data-link class="workout-card-link">${escapeHtml(title)}</a>
+        </h3>
         ${item.notas ? `<p class="text-secondary text-sm" style="margin-top:4px;">${escapeHtml(item.notas.length > 140 ? `${item.notas.slice(0, 140)}…` : item.notas)}</p>` : ""}
       </div>
       ${regMetrics}
-      <div class="row-between">
-        <div class="row">${originChips.join("")}</div>
-        <span class="workout-card-meta">Por <strong>${escapeHtml(formatAuthor(item.creado_por))}</strong></span>
-      </div>
-    </a>
+      ${
+        canRegister
+          ? `<button type="button" class="btn btn--primary workout-card-action" data-register-workout="${escapeHtml(item.id)}" aria-label="Marcar como completado: ${escapeHtml(title)}">${ICONS.check} Marcar como completado</button>`
+          : ""
+      }
+    </article>
   `;
 }
 
@@ -364,7 +359,7 @@ export async function renderCalendarView(container, ctx) {
     const unrecorded = items.filter((i) => i.completado === null && i.fecha_programada < todayStr).length;
 
     const summaryHtml = `
-      <div class="grid-3">
+      <div class="grid-3 summary-metrics">
         <div class="metric-box">
           <span class="metric-label">${ICONS.calendar} Sesiones</span>
           <span class="metric-value">${total}</span>
@@ -401,6 +396,13 @@ export async function renderCalendarView(container, ctx) {
       .join("");
 
     resultsEl.innerHTML = summaryHtml + groupsHtml;
+
+    resultsEl.querySelectorAll("[data-register-workout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const workout = items.find((i) => String(i.id) === btn.dataset.registerWorkout);
+        if (workout) openRegisterModal(workout, loadAndRender);
+      });
+    });
   }
 
   await loadAndRender();
