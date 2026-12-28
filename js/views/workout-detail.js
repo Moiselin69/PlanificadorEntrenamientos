@@ -503,7 +503,7 @@ export async function renderWorkoutDetailView(container, ctx, params) {
               <h1 class="page-title">${escapeHtml(title)}</h1>
             </div>
 
-            <div class="metrics-grid">
+            <div class="metrics-grid summary-metrics">
               <div class="metric-box">
                 <span class="metric-label">${ICONS.layers} Bloques</span>
                 <span class="metric-value">${summary.blocksCount}</span>
