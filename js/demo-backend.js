@@ -235,7 +235,7 @@ function createInitialDb() {
         deportista: "moises",
         completado: true,
         fecha_realizacion: twoDaysAgo,
-        duracion_segundos: 3180,
+        distancia_km: 1.6,
         esfuerzo: 7,
         comentario: "Buenas sensaciones en el agua, ritmo clavado en 1:45/100m.",
         registrado_en: `${twoDaysAgo} 19:15:00`
@@ -245,7 +245,7 @@ function createInitialDb() {
         deportista: "lucia_kayak",
         completado: true,
         fecha_realizacion: today,
-        duracion_segundos: 2850,
+        distancia_km: null,
         esfuerzo: 8,
         comentario: "Última serie de remo exigente pero limpia.",
         registrado_en: `${today} 11:20:00`
@@ -394,7 +394,7 @@ export async function handleDemoRequest(method, fullPath, body) {
           grupos: w.grupos.filter((g) => myGroups.includes(g)),
           completado: reg ? reg.completado : null,
           fecha_realizacion: reg ? reg.fecha_realizacion : null,
-          duracion_segundos: reg ? reg.duracion_segundos : null,
+          distancia_km: reg ? reg.distancia_km : null,
           esfuerzo: reg ? reg.esfuerzo : null,
           comentario: reg ? reg.comentario : null
         };
@@ -434,15 +434,32 @@ export async function handleDemoRequest(method, fullPath, body) {
   m = rawPath.match(/^\/entrenamientos\/([^/]+)\/registro$/);
   if (m && method === "POST") {
     const id = Number(decodeURIComponent(m[1]));
+    const workout = store.entrenamientos.find((w) => w.id === id);
+    if (!workout) return fail(404, "Entrenamiento no encontrado.");
     const exists = store.registros.some((r) => r.entrenamiento_id === id && r.deportista === me);
     if (exists) return fail(409, "Ya has registrado la realización de este entrenamiento.");
+
+    const completado = Boolean(body.completado);
+    let distanciaKm = null;
+    if (completado && body.distancia_km !== undefined && body.distancia_km !== null) {
+      const disc = store.disciplinas.find((d) => d.nombre === workout.disciplina);
+      if (disc && !disc.permite_distancia) {
+        return fail(422, "Esta disciplina no permite registrar distancia.");
+      }
+      const num = Number(body.distancia_km);
+      if (!Number.isFinite(num) || num < 0.001 || num > 999.999) {
+        return fail(422, "La distancia debe estar entre 0.001 y 999.999 km.");
+      }
+      distanciaKm = num;
+    }
+
     store.registros.push({
       entrenamiento_id: id,
       deportista: me,
-      completado: Boolean(body.completado),
-      fecha_realizacion: body.completado ? (body.fecha_realizacion || today) : null,
-      duracion_segundos: body.completado ? (body.duracion_segundos ?? null) : null,
-      esfuerzo: body.completado ? (body.esfuerzo ?? null) : null,
+      completado,
+      fecha_realizacion: completado ? (body.fecha_realizacion || today) : null,
+      distancia_km: distanciaKm,
+      esfuerzo: completado ? (body.esfuerzo ?? null) : null,
       comentario: body.comentario || null,
       registrado_en: `${today} ${new Date().toTimeString().slice(0, 8)}`
     });

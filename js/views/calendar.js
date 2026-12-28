@@ -1,11 +1,12 @@
 /**
  * Vista 3: Calendario e historial del deportista (/calendario)
  * - Modos: Semana (con tira semanal OLED L-D), Mes y Rango personalizado (desde - hasta).
- * - Estados visuales: Pendiente, Sin registrar, Completado (duración + esfuerzo), No completado.
+ * - Estados visuales: Pendiente, Sin registrar, Completado (kilómetros + esfuerzo), No completado.
  * - Cada sesión sin registrar (hoy o pasada) se puede marcar como completada desde su tarjeta.
  */
 
 import { api } from "../api.js";
+import { state } from "../state.js";
 import {
   escapeHtml,
   getTodayISO,
@@ -16,7 +17,7 @@ import {
   formatMonthTitle,
   getDayLetter,
   getDayNumber,
-  formatSeconds,
+  formatDistanceKm,
   getSportVisual,
   ICONS
 } from "../utils.js";
@@ -70,8 +71,8 @@ function renderWorkoutCard(item, today) {
   let regMetrics = "";
   if (item.completado === true) {
     const parts = [];
-    if (item.duracion_segundos != null) {
-      parts.push(`<span class="chip chip--accent tabular">${ICONS.clock} ${formatSeconds(item.duracion_segundos)}</span>`);
+    if (item.distancia_km != null) {
+      parts.push(`<span class="chip chip--accent tabular">${ICONS.distance} ${escapeHtml(formatDistanceKm(item.distancia_km))}</span>`);
     }
     if (item.esfuerzo != null) {
       parts.push(`<span class="chip chip--accent tabular">${ICONS.activity} RPE ${escapeHtml(item.esfuerzo)}/10</span>`);
@@ -245,7 +246,16 @@ export async function renderCalendarView(container, ctx) {
     const stripSlot = container.querySelector("#cal-week-strip-slot");
 
     try {
-      const items = (await api.calendario(desde, hasta)) || [];
+      const [itemsRes, discRes] = await Promise.all([
+        api.calendario(desde, hasta),
+        Array.isArray(state.disciplines)
+          ? Promise.resolve(state.disciplines)
+          : api.listarDisciplinas().catch(() => null)
+      ]);
+      if (Array.isArray(discRes)) {
+        state.disciplines = discRes;
+      }
+      const items = itemsRes || [];
       const byDay = new Map();
       for (const item of items) {
         const key = item.fecha_programada || "sin-fecha";

@@ -145,6 +145,20 @@ export function formatDistance(meters) {
   return `${Math.round(m)} m`;
 }
 
+/**
+ * Formatea kilómetros (ej. distancia_km en registros de realización).
+ */
+export function formatDistanceKm(km) {
+  if (km === null || km === undefined || km === "" || Number.isNaN(Number(km))) {
+    return "—";
+  }
+  const n = Number(km);
+  const formatted = Number.isInteger(n)
+    ? String(n)
+    : n.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
+  return `${formatted} km`;
+}
+
 export function formatWeight(kg) {
   if (kg === null || kg === undefined || kg === "") return "";
   const n = Number(kg);

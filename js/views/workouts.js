@@ -11,7 +11,7 @@ import {
   escapeHtml,
   formatDateReadable,
   formatTimestamp,
-  formatSeconds,
+  formatDistanceKm,
   isWorkoutHistoryLocked,
   getSportVisual,
   ICONS
@@ -536,7 +536,7 @@ export async function renderWorkoutRecordsView(container, ctx, params) {
                         <th>Deportista</th>
                         <th>Estado</th>
                         <th>Fecha realización</th>
-                        <th>Duración</th>
+                        <th>Distancia</th>
                         <th>Esfuerzo</th>
                         <th>Comentario</th>
                         <th>Registrado en</th>
@@ -557,7 +557,7 @@ export async function renderWorkoutRecordsView(container, ctx, params) {
                                 }
                               </td>
                               <td class="tabular">${r.fecha_realizacion ? escapeHtml(formatDateReadable(r.fecha_realizacion, { withYear: true })) : "—"}</td>
-                              <td class="tabular">${r.duracion_segundos != null ? formatSeconds(r.duracion_segundos) : "—"}</td>
+                              <td class="tabular">${r.distancia_km != null ? escapeHtml(formatDistanceKm(r.distancia_km)) : "—"}</td>
                               <td class="tabular">${r.esfuerzo != null ? `${escapeHtml(r.esfuerzo)} / 10` : "—"}</td>
                               <td>${r.comentario ? escapeHtml(r.comentario) : '<span class="text-muted">—</span>'}</td>
                               <td class="tabular text-muted text-sm">${escapeHtml(formatTimestamp(r.registrado_en))}</td>

@@ -12,6 +12,7 @@ import {
   formatDateReadable,
   formatSeconds,
   formatDistance,
+  formatDistanceKm,
   formatWeight,
   formatAuthor,
   formatSerieWork,
@@ -84,23 +85,68 @@ function renderBlocksReadable(bloques) {
     .join("");
 }
 
+async function resolveDisciplineAllowsDistance(disciplineName) {
+  if (!disciplineName) return false;
+  const findDisc = (list) =>
+    Array.isArray(list)
+      ? list.find((d) => d.nombre === disciplineName) ||
+        list.find((d) => String(d.nombre || "").toLowerCase() === String(disciplineName).toLowerCase())
+      : null;
+
+  let disc = findDisc(state.disciplines);
+  if (!disc) {
+    try {
+      const list = await api.listarDisciplinas();
+      if (Array.isArray(list)) {
+        state.disciplines = list;
+        disc = findDisc(list);
+      }
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(disc?.permite_distancia);
+}
+
 /**
  * Vista 5: Modal de registro de entrenamiento realizado.
  * Reglas de guia-frontend.md:
  * - Toggle obligatorio completado: true / false.
- * - Si true: fecha_realizacion (default programada, max hoy), duracion_segundos (hh:mm:ss), esfuerzo (1-10 RPE), comentario (max 500).
- * - Si false: ocultar/limpiar fecha, duración y esfuerzo; dejar SOLO comentario.
+ * - Si true: fecha_realizacion (default programada, max hoy), distancia_km (solo si la disciplina tiene permite_distancia = true, 0.001-999.999 km), esfuerzo (1-10 RPE), comentario (max 500).
+ * - Si false: ocultar/limpiar fecha, distancia y esfuerzo; dejar SOLO comentario.
  * - Confirmación explícita obligatoria antes de enviar POST /entrenamientos/:id/registro.
  */
-export function openRegisterModal(workout, onSuccess) {
+export async function openRegisterModal(workout, onSuccess) {
   const today = getTodayISO();
   const defaultDate = workout.fecha_programada && workout.fecha_programada <= today
     ? workout.fecha_programada
     : today;
 
+  const allowsDistance = await resolveDisciplineAllowsDistance(workout.disciplina);
+
   let completado = true;
   let selectedRpe = null;
   let awaitingConfirm = false;
+
+  const distanceFieldHtml = allowsDistance
+    ? `
+        <div class="form-group">
+          <label class="form-label" for="reg-distancia">Distancia realizada en km (opcional)</label>
+          <input
+            id="reg-distancia"
+            name="distancia_km"
+            type="number"
+            min="0.001"
+            max="999.999"
+            step="0.001"
+            inputmode="decimal"
+            class="input tabular"
+            placeholder="ej. 10.5"
+          >
+          <span class="form-hint">En kilómetros (de 0,001 a 999,999 km).</span>
+        </div>
+      `
+    : "";
 
   const bodyHtml = `
     <div id="reg-modal-alert"></div>
@@ -132,23 +178,7 @@ export function openRegisterModal(workout, onSuccess) {
           <span class="form-hint">Máximo hoy (${escapeHtml(today)}).</span>
         </div>
 
-        <div class="form-group">
-          <span class="form-label">Duración total (opcional)</span>
-          <div class="duration-inputs">
-            <div>
-              <label class="form-hint" for="reg-dur-h">Horas</label>
-              <input id="reg-dur-h" type="number" min="0" max="99" step="1" class="input tabular" placeholder="0">
-            </div>
-            <div>
-              <label class="form-hint" for="reg-dur-m">Minutos</label>
-              <input id="reg-dur-m" type="number" min="0" max="59" step="1" class="input tabular" placeholder="45">
-            </div>
-            <div>
-              <label class="form-hint" for="reg-dur-s">Segundos</label>
-              <input id="reg-dur-s" type="number" min="0" max="59" step="1" class="input tabular" placeholder="0">
-            </div>
-          </div>
-        </div>
+        ${distanceFieldHtml}
 
         <div class="form-group">
           <div class="row-between">
@@ -205,6 +235,8 @@ export function openRegisterModal(workout, onSuccess) {
     footerHtml,
     onMount(dialog, close) {
       const completedFields = dialog.querySelector("#reg-completed-fields");
+      const fechaInput = dialog.querySelector("#reg-fecha");
+      const distInput = dialog.querySelector("#reg-distancia");
       const alertBox = dialog.querySelector("#reg-modal-alert");
       const commentEl = dialog.querySelector("#reg-comentario");
       const charCount = dialog.querySelector("#reg-char-count");
@@ -237,13 +269,12 @@ export function openRegisterModal(workout, onSuccess) {
 
           if (completado) {
             completedFields.hidden = false;
+            if (!fechaInput.value) fechaInput.value = defaultDate;
           } else {
-            // Limpiar y ocultar fecha, duración y esfuerzo
+            // Limpiar y ocultar fecha, distancia y esfuerzo
             completedFields.hidden = true;
-            dialog.querySelector("#reg-fecha").value = "";
-            dialog.querySelector("#reg-dur-h").value = "";
-            dialog.querySelector("#reg-dur-m").value = "";
-            dialog.querySelector("#reg-dur-s").value = "";
+            fechaInput.value = "";
+            if (distInput) distInput.value = "";
             selectedRpe = null;
             rpeLabel.textContent = "Sin seleccionar";
             dialog.querySelectorAll("[data-rpe]").forEach((rb) => {
@@ -254,6 +285,9 @@ export function openRegisterModal(workout, onSuccess) {
           resetConfirmStep();
         });
       });
+
+      fechaInput.addEventListener("input", resetConfirmStep);
+      distInput?.addEventListener("input", resetConfirmStep);
 
       // Selector RPE 1-10
       dialog.querySelectorAll("[data-rpe]").forEach((btn) => {
@@ -272,6 +306,7 @@ export function openRegisterModal(workout, onSuccess) {
 
       commentEl.addEventListener("input", () => {
         charCount.textContent = `${commentEl.value.length} / 500`;
+        resetConfirmStep();
       });
 
       confirmCheck.addEventListener("change", () => {
@@ -292,29 +327,31 @@ export function openRegisterModal(workout, onSuccess) {
           return { payload };
         }
 
-        const fechaVal = dialog.querySelector("#reg-fecha").value;
+        const fechaVal = fechaInput.value;
         if (fechaVal && fechaVal > today) {
           return { error: "La fecha de realización no puede ser futura." };
         }
 
-        const hRaw = dialog.querySelector("#reg-dur-h").value;
-        const mRaw = dialog.querySelector("#reg-dur-m").value;
-        const sRaw = dialog.querySelector("#reg-dur-s").value;
-        let duracionSegundos = null;
-        if (hRaw !== "" || mRaw !== "" || sRaw !== "") {
-          const h = Math.max(0, parseInt(hRaw || "0", 10) || 0);
-          const m = Math.max(0, parseInt(mRaw || "0", 10) || 0);
-          const s = Math.max(0, parseInt(sRaw || "0", 10) || 0);
-          const total = h * 3600 + m * 60 + s;
-          if (total <= 0) {
-            return { error: "Si indicas duración, debe ser mayor a 0 segundos." };
+        let distanciaKm = null;
+        if (allowsDistance && distInput) {
+          const distRaw = distInput.value.trim();
+          if (distRaw !== "") {
+            const normalized = distRaw.replace(",", ".");
+            const num = Number(normalized);
+            if (!Number.isFinite(num) || num < 0.001 || num > 999.999) {
+              return { error: "La distancia debe estar entre 0,001 y 999,999 km." };
+            }
+            const decimals = normalized.includes(".") ? normalized.split(".")[1].replace(/0+$/, "") : "";
+            if (decimals.length > 3) {
+              return { error: "La distancia puede tener como máximo 3 decimales (ej. 10.250 km)." };
+            }
+            distanciaKm = num;
           }
-          duracionSegundos = total;
         }
 
         const payload = { completado: true };
         if (fechaVal) payload.fecha_realizacion = fechaVal;
-        if (duracionSegundos !== null) payload.duracion_segundos = duracionSegundos;
+        if (distanciaKm !== null) payload.distancia_km = distanciaKm;
         if (selectedRpe !== null) payload.esfuerzo = selectedRpe;
         if (comentario) payload.comentario = comentario;
         return { payload };
@@ -383,9 +420,10 @@ export async function renderWorkoutDetailView(container, ctx, params) {
       let createdEntry = null;
 
       if (!isTemplate && detail.fecha_programada) {
-        const [calRes, createdRes] = await Promise.allSettled([
+        const [calRes, createdRes, discRes] = await Promise.allSettled([
           api.calendario(detail.fecha_programada, detail.fecha_programada),
-          isCreator ? api.listarEntrenamientos(detail.fecha_programada, detail.fecha_programada) : Promise.resolve([])
+          isCreator ? api.listarEntrenamientos(detail.fecha_programada, detail.fecha_programada) : Promise.resolve([]),
+          Array.isArray(state.disciplines) ? Promise.resolve(state.disciplines) : api.listarDisciplinas()
         ]);
 
         if (calRes.status === "fulfilled" && Array.isArray(calRes.value)) {
@@ -393,6 +431,9 @@ export async function renderWorkoutDetailView(container, ctx, params) {
         }
         if (createdRes.status === "fulfilled" && Array.isArray(createdRes.value)) {
           createdEntry = createdRes.value.find((w) => String(w.id) === String(detail.id)) || null;
+        }
+        if (discRes.status === "fulfilled" && Array.isArray(discRes.value)) {
+          state.disciplines = discRes.value;
         }
       }
 
@@ -452,7 +493,7 @@ export async function renderWorkoutDetailView(container, ctx, params) {
             </div>
             <div class="row text-sm text-secondary tabular">
               ${regObj.fecha_realizacion ? `<span class="chip">Fecha: ${escapeHtml(formatDateReadable(regObj.fecha_realizacion, { withYear: true }))}</span>` : ""}
-              ${regObj.duracion_segundos != null ? `<span class="chip">${ICONS.clock} ${formatSeconds(regObj.duracion_segundos)}</span>` : ""}
+              ${regObj.distancia_km != null ? `<span class="chip">${ICONS.distance} ${escapeHtml(formatDistanceKm(regObj.distancia_km))}</span>` : ""}
               ${regObj.esfuerzo != null ? `<span class="chip">${ICONS.activity} Esfuerzo ${escapeHtml(regObj.esfuerzo)}/10</span>` : ""}
             </div>
             ${regObj.comentario ? `<p class="text-secondary text-sm"><strong>Comentario:</strong> ${escapeHtml(regObj.comentario)}</p>` : ""}

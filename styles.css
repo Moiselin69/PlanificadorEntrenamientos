@@ -1734,12 +1734,6 @@ button {
   color: var(--color-on-primary);
 }
 
-.duration-inputs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
 /* ==========================================================================
    Editor dinámico de bloques y series
    ========================================================================== */
