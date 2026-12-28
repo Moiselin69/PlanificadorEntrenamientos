@@ -1529,7 +1529,7 @@ button {
   color: var(--text-muted);
 }
 
-/* Resumen del calendario: tres recuadros centrados y alineados entre sí */
+/* Resumen de calendario y detalle: tres recuadros centrados y alineados entre sí */
 .summary-metrics .metric-box {
   align-items: center;
   text-align: center;
