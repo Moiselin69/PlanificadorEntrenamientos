@@ -18,6 +18,10 @@ mysql -u root -p < instalar_procedimientos.sql   # tras cambiar un procedimiento
   suelto: recrear un procedimiento borra sus permisos y este script los vuelve a dar.
 - Al añadir un procedimiento público, súmalo también a `permisos.sql` (las pruebas avisan).
   Los `sp_interno_*` nunca llevan permiso.
+- `migracion_distancia_km.sql` es para bases creadas cuando aún se guardaba la duración de lo
+  realizado: la cambia por los kilómetros. **Borra las duraciones ya guardadas**, así que haz antes
+  una copia. Con la API parada, ejecútalo una vez, después `instalar_procedimientos.sql`, y arranca
+  la versión nueva de la API. Las instalaciones nuevas no lo necesitan.
 - El primer administrador de la aplicación se nombra a mano:
   `UPDATE usuarios SET es_admin = TRUE WHERE nombre_usuario = '...';`
 - El catálogo de ejercicios empieza vacío: hasta usar `sp_admin_crear_ejercicio` no se
@@ -58,6 +62,9 @@ Usan bases y cuentas temporales `plantest_*`; no tocan `planificador`.
 - Al borrar una cuenta se borran sus plantillas, sus entrenamientos futuros y los que nadie
   más tenía. Los que ya son historial de otros se conservan con `creado_por = NULL`.
 - Lo realizado se registra una vez, desde el día programado, y no se modifica.
+- Los kilómetros realizados son opcionales, de 0,001 a 999,999 (se redondean al metro), y solo se
+  admiten si la disciplina tiene `permite_distancia` (piragüismo, carrera, natación…; no gimnasio
+  ni bici estática). La duración no se guarda.
 
 ## Reglas de grupos y cuentas
 
@@ -115,7 +122,7 @@ Usan bases y cuentas temporales `plantest_*`; no tocan `planificador`.
 | `sp_asignar_entrenamiento`, `sp_desasignar_entrenamiento` | A un grupo o a una persona |
 | `sp_ver_entrenamientos_asignados` | Calendario e historial propio, con lo realizado |
 | `sp_ver_entrenamientos_creados`, `sp_ver_detalle_entrenamiento` | Consultas |
-| `sp_registrar_entrenamiento_realizado` | El deportista anota si lo hizo, fecha, duración (s), esfuerzo (1-10) y comentario |
+| `sp_registrar_entrenamiento_realizado` | El deportista anota si lo hizo, fecha, kilómetros (si la disciplina permite distancia), esfuerzo (1-10) y comentario |
 | `sp_ver_registros_entrenamiento` | El creador ve lo que anotaron sus deportistas actuales |
 | `sp_listar_disciplinas`, `sp_listar_ejercicios` | Catálogos |
 | `sp_admin_eliminar_usuario`, `sp_admin_cambiar_passwd`, `sp_admin_crear_ejercicio`, `sp_admin_crear_disciplina` | Administración de la aplicación |
