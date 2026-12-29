@@ -37,18 +37,18 @@ export async function renderAccountView(container, ctx) {
 
           <section class="card stack-md">
             <h2 class="section-subheading">Información de la sesión actual</h2>
-            <div class="grid-3">
-              <div class="metric-box">
+            <div class="account-session-grid">
+              <div class="metric-box account-session-box--user">
                 <span class="metric-label">${ICONS.user} Usuario</span>
-                <span class="metric-value" style="font-size:1.25rem;word-break:break-word;">${escapeHtml(me.nombre_usuario)}</span>
+                <span class="metric-value account-session-value account-session-value--user">${escapeHtml(me.nombre_usuario)}</span>
               </div>
               <div class="metric-box">
                 <span class="metric-label">${ICONS.shield} Permisos</span>
-                <span class="metric-value" style="font-size:1.25rem;">${me.es_admin ? "Administrador" : "Estándar"}</span>
+                <span class="metric-value account-session-value">${me.es_admin ? "Administrador" : "Estándar"}</span>
               </div>
               <div class="metric-box">
                 <span class="metric-label">${ICONS.clock} Expira en</span>
-                <span class="metric-value" style="font-size:1.1rem;">${escapeHtml(formatTimestamp(me.expira_en))}</span>
+                <span class="metric-value account-session-value account-session-value--date">${escapeHtml(formatTimestamp(me.expira_en))}</span>
               </div>
             </div>
             ${me.creada_en ? `<p class="text-sm text-muted tabular">Sesión iniciada el ${escapeHtml(formatTimestamp(me.creada_en))}</p>` : ""}
