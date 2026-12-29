@@ -1557,6 +1557,40 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* Resumen de sesión en Mi cuenta: una columna en móvil para evitar cortes y desbordes */
+.account-session-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.account-session-grid .metric-box {
+  gap: 4px;
+}
+
+.account-session-grid .metric-label {
+  white-space: nowrap;
+}
+
+.account-session-grid .metric-label .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.account-session-value {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.account-session-value--user {
+  overflow-wrap: anywhere;
+}
+
+.account-session-value--date {
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
 .coach-note {
   background-color: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
@@ -1887,6 +1921,15 @@ button {
     letter-spacing: 0.04em;
   }
 
+  .account-session-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .account-session-box--user {
+    grid-column: 1 / -1;
+  }
+
   .form-row--3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1936,6 +1979,16 @@ button {
 
   .editor-serie-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .account-session-grid {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+
+  .account-session-box--user {
+    grid-column: auto;
   }
 }
 
